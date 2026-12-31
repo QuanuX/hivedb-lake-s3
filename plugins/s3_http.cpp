@@ -64,10 +64,16 @@ bool dns_name(Text name) {
 
 void validate(const Config &c) {
   const Text endpoint(c.endpoint);
-  const bool tls = endpoint.starts_with("https://");
-  require(tls || endpoint.starts_with("http://127.0.0.1:"), Errc::invalid_input,
-          "S3 requires HTTPS or an explicit loopback test port");
-  const auto host = endpoint.substr(tls ? 8 : 7);
+#if defined(HIVEDB_S3_LOOPBACK_TEST_ONLY) || defined(HIVEDB_S3_FAULT_TEST)
+  // Only the disposable service harness can issue a plaintext request.
+  // It cannot be pointed at DNS, a cloud endpoint or a session credential.
+  require(endpoint.starts_with("http://127.0.0.1:") && c.session_token.empty(),
+          Errc::invalid_input, "expected a numeric S3 loopback test port without a session token");
+  const auto host = endpoint.substr(7);
+#else
+  require(endpoint.starts_with("https://"), Errc::invalid_input, "S3 requires HTTPS");
+  const auto host = endpoint.substr(8);
+#endif
   const auto colon = host.find(':');
   require(dns_name(host.substr(0, colon)), Errc::invalid_input, "invalid S3 endpoint");
   if (colon != Text::npos) {
@@ -269,9 +275,15 @@ Reply request(const Config &c, const std::string &url, Text method, Upload *body
   set(CURLOPT_URL, url.c_str());
   set(CURLOPT_PROXY, "");
   set(CURLOPT_FOLLOWLOCATION, 0L);
-  set(CURLOPT_PROTOCOLS_STR, c.endpoint.starts_with("https:") ? "https" : "http");
+  set(CURLOPT_REDIR_PROTOCOLS_STR, "https");
+#if defined(HIVEDB_S3_LOOPBACK_TEST_ONLY) || defined(HIVEDB_S3_FAULT_TEST)
+  set(CURLOPT_PROTOCOLS_STR, "http");
+#else
+  set(CURLOPT_PROTOCOLS_STR, "https");
+#endif
   set(CURLOPT_SSL_VERIFYPEER, 1L);
   set(CURLOPT_SSL_VERIFYHOST, 2L);
+  set(CURLOPT_SSLVERSION, static_cast<long>(CURL_SSLVERSION_TLSv1_2));
   set(CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
   set(CURLOPT_NOSIGNAL, 1L);
   set(CURLOPT_CONNECTTIMEOUT, 15L);

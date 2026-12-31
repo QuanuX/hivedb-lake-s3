@@ -29,7 +29,9 @@ hive-lake-s3 fetch "$work/selection" "$version" "$pin" 1001 1250
 
 [Storage API](plugins/include/hivedb/lake_s3.hpp) · [Connection settings](tools/lake_s3.cpp)
 
-Configure `HIVEDB_S3_ENDPOINT`, `HIVEDB_S3_REGION`, `HIVEDB_S3_BUCKET` and `HIVEDB_S3_PREFIX`. Inject `HIVEDB_S3_ACCESS_KEY_ID`, `HIVEDB_S3_SECRET_ACCESS_KEY` and any `HIVEDB_S3_SESSION_TOKEN` through the environment. Keep the version and digest independently. A partial fetch only covers the selected partitions.
+Set `HIVEDB_S3_ENDPOINT` to an HTTPS origin. The installed library and CLI require a verified certificate and TLS 1.2 or later. Configure `HIVEDB_S3_REGION`, `HIVEDB_S3_BUCKET` and `HIVEDB_S3_PREFIX`. Inject `HIVEDB_S3_ACCESS_KEY_ID`, `HIVEDB_S3_SECRET_ACCESS_KEY` and any `HIVEDB_S3_SESSION_TOKEN` through the environment. Keep the version and digest independently. A partial fetch only covers the selected partitions.
+
+Use a stable, trusted directory for local transfers. Supply a path without parent traversal or symlink components. The S3 sync lock opens each directory component relative to its parent.
 
 ## Rolling install
 
@@ -63,6 +65,12 @@ target_link_libraries(review PRIVATE HiveDB::lake_s3)
 ```
 
 Keep this prefix separate from earlier combined HiveDBPlugins installations. Use a consistent core mode and compatible toolchain across linked packages.
+
+## Local transport fixture
+
+For a disposable HTTP server, configure a separate build with `-DHIVEDB_S3_BUILD_LOOPBACK_TEST=ON`. Build the `hive-lake-s3-loopback` and `loopback-policy` targets. Run `ctest --test-dir build -R s3_loopback_policy` to check the endpoint rules without making network requests.
+
+The test CLI lives under `build/loopback/hive-lake-s3`. It accepts only numeric IPv4 loopback with an explicit port. Use disposable signing credentials and leave the session token unset. The fixture and its library stay out of the installation.
 
 ## Ownership and license
 

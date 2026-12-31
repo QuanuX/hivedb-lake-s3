@@ -51,7 +51,25 @@ install(TARGETS hivedb_lake_s3 EXPORT HiveDBLakeS3Targets ARCHIVE DESTINATION "$
 install(TARGETS hive-lake-s3 RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES plugins/include/hivedb/lake_s3.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/hivedb")
 
-# Only the explicit disposable-server harness runs network tests.
+# The local service fixture is a separate executable. The exported library
+# and installed CLI always use the production HTTPS transport.
+option(HIVEDB_S3_BUILD_LOOPBACK_TEST "Build the non-installed S3 loopback fixture CLI" OFF)
+if(HIVEDB_S3_BUILD_LOOPBACK_TEST)
+    add_library(hivedb_lake_s3_loopback STATIC plugins/lake_s3.cpp plugins/s3_http.cpp)
+    target_compile_definitions(hivedb_lake_s3_loopback PRIVATE HIVEDB_S3_LOOPBACK_TEST_ONLY)
+    target_include_directories(hivedb_lake_s3_loopback PUBLIC plugins/include PRIVATE third_party/blake3)
+    target_link_libraries(hivedb_lake_s3_loopback PUBLIC HiveDB::lake
+        PRIVATE Threads::Threads CURL::libcurl OpenSSL::Crypto LibXml2::LibXml2)
+    add_executable(hive-lake-s3-loopback tools/lake_s3.cpp)
+    target_link_libraries(hive-lake-s3-loopback PRIVATE hivedb_lake_s3_loopback)
+    set_target_properties(hive-lake-s3-loopback PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/loopback" OUTPUT_NAME hive-lake-s3)
+    enable_testing()
+    add_executable(loopback-policy tests/loopback.cpp)
+    target_link_libraries(loopback-policy PRIVATE hivedb_lake_s3_loopback)
+    add_test(NAME s3_loopback_policy COMMAND loopback-policy)
+endif()
+
 target_include_directories(hivedb_lake_s3 PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/plugins/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")

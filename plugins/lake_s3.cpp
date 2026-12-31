@@ -1,6 +1,7 @@
 // Copyright (c) 2026 QuanuX
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "../src/columnar/stage.hpp"
+#include "../src/directory.hpp"
 #include "lake_internal.hpp"
 #include "s3_http.hpp"
 
@@ -63,11 +64,7 @@ void valid_range(Range range) {
 }
 struct Publisher {
   int fd;
-  explicit Publisher(const Path &root) {
-    require(!root.empty() && root.native().find('\0') == std::string::npos, Errc::invalid_input,
-            "invalid sync directory");
-    fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    require(fd >= 0, Errc::io, "cannot open sync directory");
+  explicit Publisher(const Path &root) : fd(filesystem_detail::open_directory(root)) {
     while (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
       if (errno == EINTR)
         continue;
@@ -113,7 +110,8 @@ struct Scratch {
   }
 };
 void sync_file(const Path &path, bool dir = false) {
-  const auto fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (dir ? O_DIRECTORY : 0));
+  const auto fd = dir ? filesystem_detail::open_directory(path)
+                      : ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
   require(fd >= 0, Errc::io, "cannot open staged S3 file for sync");
   int rc;
   do {
@@ -411,6 +409,9 @@ struct Store::Impl {
     auto prior = begin_read();
     check(pin);
     valid_range(range);
+    // Check every ancestor before Stage creates its first private sibling.
+    const auto parent = destination.has_parent_path() ? destination.parent_path() : Path(".");
+    ::close(filesystem_detail::open_directory(parent));
     columnar::detail::Stage stage(destination);
     require(!::mkdir(stage.path().c_str(), 0700), Errc::io, "cannot stage restored lake");
     auto catalog =
